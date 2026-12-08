@@ -28,7 +28,8 @@ public interface ParticipantsRepository extends JpaRepository<Participants, Long
 
     @Query("SELECT p FROM Participants p " +
             "JOIN p.activeGiveaways ag " +
-            "WHERE ag.messageId = :messageId AND ag.createdUserId = :userId")
-    Page<Participants> findAllByMessageId(@Param("messageId") Long messageId, @Param("userId") Long userId, Pageable pageable);
+            "WHERE ag.messageId = :messageId AND ag.guildId = :guildId AND ag.createdUserId = :userId")
+    Page<Participants> findAllByMessageId(@Param("messageId") Long messageId, @Param("guildId") Long guildId,
+                                         @Param("userId") Long userId, Pageable pageable);
 
 }

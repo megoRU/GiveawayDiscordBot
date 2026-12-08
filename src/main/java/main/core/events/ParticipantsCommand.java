@@ -47,7 +47,15 @@ public class ParticipantsCommand {
         String id = event.getOption("giveaway-id", OptionMapping::getAsString);
 
         if (id != null) {
-            Pagination pagination = getParticipants(userIdLong, Long.parseLong(id), 0, activeGiveawayRepository, participantsRepository, listUsersRepository);
+            long giveawayId;
+            try {
+                giveawayId = Long.parseLong(id);
+            } catch (NumberFormatException e) {
+                event.reply(jsonParsers.getLocale("id_must_be_a_number", guildId)).setEphemeral(true).queue();
+                return;
+            }
+            Pagination pagination = getParticipants(guildId, userIdLong, giveawayId, 0,
+                    activeGiveawayRepository, participantsRepository, listUsersRepository);
             Page<?> page = pagination.getPage();
             List<String> participantsCollection = pagination.getParticipants();
 
@@ -94,13 +102,13 @@ public class ParticipantsCommand {
             embedBuilder.setDescription(stringBuilder.toString());
             embedBuilder.setFooter(paginationParticipantsCount + total);
 
-            event.replyEmbeds(embedBuilder.build()).setComponents(ActionRow.of(buttons)).queue();
+            event.replyEmbeds(embedBuilder.build()).setEphemeral(true).setComponents(ActionRow.of(buttons)).queue();
         } else {
             event.reply("Options is null").queue();
         }
     }
 
-    public static Pagination getParticipants(long userIdLong, long giveawayId, int page,
+    public static Pagination getParticipants(long guildId, long userIdLong, long giveawayId, int page,
                                              ActiveGiveawayRepository activeGiveawayRepository,
                                              ParticipantsRepository participantsRepository,
                                              ListUsersRepository listUsersRepository) {
@@ -112,7 +120,7 @@ public class ParticipantsCommand {
         Pageable pageable = PageRequest.of(page, 10); // первая страница, 10 элементов
 
         if (giveaway != null) {
-            Page<Participants> participantsPage = participantsRepository.findAllByMessageId(giveawayId, userIdLong, pageable);
+            Page<Participants> participantsPage = participantsRepository.findAllByMessageId(giveawayId, guildId, userIdLong, pageable);
 
             builder.page(participantsPage);
 
@@ -122,7 +130,8 @@ public class ParticipantsCommand {
                 collection.add(userId.toString());
             }
         } else {
-            Page<ListUsers> participantsPage = listUsersRepository.findAllByMessageId(giveawayId, userIdLong, pageable);
+            Page<ListUsers> participantsPage = listUsersRepository
+                    .findAllByGiveawayIdAndGuildIdAndCreatedUserId(giveawayId, guildId, userIdLong, pageable);
             List<ListUsers> content = participantsPage.getContent();
 
             builder.page(participantsPage);

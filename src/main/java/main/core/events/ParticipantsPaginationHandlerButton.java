@@ -34,6 +34,11 @@ public class ParticipantsPaginationHandlerButton {
         long guildId = event.getGuild().getIdLong();
         long userIdLong = event.getInteraction().getUser().getIdLong();
 
+        if (!event.getMessage().isEphemeral()) {
+            event.reply(jsonParsers.getLocale("participants_reopen", guildId)).setEphemeral(true).queue();
+            return;
+        }
+
         if (event.getButton().getCustomId() == null) {
             event.editMessage("Options is null").queue();
             return;
@@ -46,14 +51,14 @@ public class ParticipantsPaginationHandlerButton {
         String giveawayId = split[1];
         int page = Integer.parseInt(split[2]);
 
-        ParticipantsCommand.Pagination pagination = ParticipantsCommand.getParticipants(userIdLong, giveawayIdLong, page, activeGiveawayRepository, participantsRepository, listUsersRepository);
+        ParticipantsCommand.Pagination pagination = ParticipantsCommand.getParticipants(guildId, userIdLong,
+                giveawayIdLong, page, activeGiveawayRepository, participantsRepository, listUsersRepository);
         Page<?> paginationPage = pagination.getPage();
         List<String> participantsCollection = pagination.getParticipants();
 
         if (paginationPage.isEmpty()) {
             String paginationUserIdError = jsonParsers.getLocale("pagination_user_id_error", guildId);
-            event.editButton(event.getButton().asDisabled()).queue();
-            event.getHook().sendMessage(paginationUserIdError).setEphemeral(true).queue();
+            event.reply(paginationUserIdError).setEphemeral(true).queue();
             return;
         }
 

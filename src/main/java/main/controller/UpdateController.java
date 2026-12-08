@@ -16,6 +16,7 @@ import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.requests.RestAction;
+import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -185,7 +186,8 @@ public class UpdateController {
     }
 
     private void leaveEvent(@NotNull GuildLeaveEvent event) {
-        LeaveEvent leaveEvent = new LeaveEvent(activeGiveawayRepository, schedulingRepository, settingsRepository);
+        LeaveEvent leaveEvent = new LeaveEvent(activeGiveawayRepository, schedulingRepository, settingsRepository,
+                listUsersRepository);
         leaveEvent.leave(event);
     }
 
@@ -197,7 +199,7 @@ public class UpdateController {
         messageHandler.editMessage(messageEmbed, guildId, textChannel, messageId).queue();
     }
 
-    public RestAction<Message> setViewRest(JDA jda, String messageContent, Long guildId, Long textChannel) {
+    public MessageCreateAction setViewRest(JDA jda, String messageContent, Long guildId, Long textChannel) {
         return messageHandler.sendMessage(jda, guildId, textChannel, messageContent);
     }
 

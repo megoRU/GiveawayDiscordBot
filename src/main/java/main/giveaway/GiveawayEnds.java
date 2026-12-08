@@ -7,233 +7,181 @@ import main.config.BotStart;
 import main.controller.UpdateController;
 import main.jsonparser.JSONParsers;
 import main.model.entity.ActiveGiveaways;
-import main.model.entity.Participants;
 import main.service.GiveawayRepositoryService;
 import main.service.ParticipantsGrabber;
+import main.service.ParticipantsGrabber.GiveawayRoleUnavailableException;
 import net.dv8tion.jda.api.EmbedBuilder;
-import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
+import net.dv8tion.jda.api.requests.RestAction;
+import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.awt.*;
-import java.util.*;
+import java.awt.Color;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @AllArgsConstructor
 public class GiveawayEnds {
 
-    private final static Logger LOGGER = LoggerFactory.getLogger(GiveawayEnds.class.getName());
+    private static final Logger LOGGER = LoggerFactory.getLogger(GiveawayEnds.class.getName());
     private static final JSONParsers jsonParsers = new JSONParsers();
 
-    //API
     private final MegoruAPI api = new MegoruAPI.Builder().build();
-
     private final GiveawayRepositoryService giveawayRepositoryService;
 
-    public void cancel(ActiveGiveaways activeGiveaways, UpdateController updateController) {
-        long guildId = activeGiveaways.getGuildId();
-        long textChannelId = activeGiveaways.getChannelId();
-        long messageId = activeGiveaways.getMessageId();
+    public boolean cancel(ActiveGiveaways giveaway, UpdateController updateController) {
+        return Boolean.TRUE.equals(giveawayRepositoryService.withLockedGiveaway(giveaway.getMessageId(),
+                current -> current.getWinnerIds() == null && cancel(current, updateController, "giveaway_was_canceled")));
+    }
 
-        Color userColor = GiveawayUtils.getUserColor(guildId);
-
-        String giveawayWasCanceled = jsonParsers.getLocale("giveaway_was_canceled", guildId);
-        String giftGiveawayDeleted = jsonParsers.getLocale("gift_giveaway_deleted", guildId);
-
-        EmbedBuilder cancel = new EmbedBuilder();
-        cancel.setColor(userColor);
-        cancel.setTitle(giveawayWasCanceled);
-        cancel.setDescription(giftGiveawayDeleted);
+    private boolean cancel(ActiveGiveaways giveaway, UpdateController updateController, String reason) {
+        long guildId = giveaway.getGuildId();
+        EmbedBuilder embed = new EmbedBuilder()
+                .setColor(GiveawayUtils.getUserColor(guildId))
+                .setTitle(jsonParsers.getLocale(reason, guildId))
+                .setDescription(jsonParsers.getLocale("gift_giveaway_deleted", guildId));
 
         try {
-            Message ignored = updateController
-                    .setViewRest(cancel.build(), guildId, textChannelId, messageId)
-                    .onSuccess(_ -> giveawayRepositoryService.deleteGiveaway(messageId))
-                    .complete();
+            send(updateController.setViewRest(embed.build(), guildId, giveaway.getChannelId(), giveaway.getMessageId()));
         } catch (Exception e) {
-            LOGGER.warn("Не удалось отправить сообщение об отмене розыгрыша", e);
-
-            if (isPermanentDiscordError(e)) {
-                giveawayRepositoryService.deleteGiveaway(messageId);
+            if (!isPermanentDiscordError(e)) {
+                LOGGER.warn("Не удалось отправить сообщение об отмене розыгрыша {}", giveaway.getMessageId(), e);
+                return false;
             }
+        }
+        giveawayRepositoryService.deleteGiveaway(giveaway.getMessageId());
+        return true;
+    }
+
+    public void stop(ActiveGiveaways giveaway, int countWinner, UpdateController updateController) {
+        long messageId = giveaway.getMessageId();
+        try {
+            // Commit the result before publishing it. A retry or another worker uses the same winners.
+            boolean ready = Boolean.TRUE.equals(giveawayRepositoryService.withLockedGiveaway(messageId, current -> {
+                if (current.getWinnerIds() == null) {
+                    prepareWinners(current, countWinner, updateController);
+                }
+                return current.getWinnerIds() != null;
+            }));
+            if (!ready) return;
+
+            giveawayRepositoryService.withLockedGiveaway(messageId, current -> {
+                if (current.getWinnerIds() != null) {
+                    publishWinners(current, updateController);
+                }
+                return null;
+            });
+        } catch (RuntimeException e) {
+            LOGGER.warn("Не удалось завершить розыгрыш {}", messageId, e);
         }
     }
 
-    public void stop(ActiveGiveaways activeGiveaways, int countWinner, UpdateController updateController) {
-        long guildId = activeGiveaways.getGuildId();
-        long textChannelId = activeGiveaways.getChannelId();
-        boolean finishGiveaway = activeGiveaways.isFinish();
-        long messageId = activeGiveaways.getMessageId();
-        int minParticipants = activeGiveaways.getMinParticipants();
-        boolean predefined = activeGiveaways.isPredefined();
-
+    private void prepareWinners(ActiveGiveaways giveaway, int countWinner, UpdateController updateController) {
+        long messageId = giveaway.getMessageId();
+        Set<Participant> participantSet;
         try {
-            GiveawayUserHandler giveawayUserHandler = new GiveawayUserHandler(giveawayRepositoryService);
-            Set<Participant> participantSet;
-
-            if (predefined) {
-                List<Participants> participants = giveawayRepositoryService.findAllParticipants(messageId);
-
-                participantSet = participants
-                        .stream()
-                        .map(p -> new Participant(p.getUserId(), p.getNickName()))
+            if (giveaway.isPredefined()) {
+                participantSet = giveawayRepositoryService.findAllParticipants(messageId).stream()
+                        .map(participant -> new Participant(participant.getUserId(), participant.getNickName()))
                         .collect(Collectors.toSet());
             } else {
-                ParticipantsGrabber participantsGrabber = new ParticipantsGrabber(giveawayRepositoryService);
-                participantSet = participantsGrabber.get(activeGiveaways);
+                participantSet = new ParticipantsGrabber(giveawayRepositoryService).get(giveaway);
             }
+        } catch (GiveawayRoleUnavailableException e) {
+            cancel(giveaway, updateController, "giveaway_required_role_unavailable");
+            return;
+        } catch (Exception e) {
+            LOGGER.warn("Не удалось получить участников розыгрыша {}", messageId, e);
+            return;
+        }
 
-            List<Long> participants = participantSet
-                    .stream()
-                    .map(Participant::userId)
-                    .toList();
+        List<Long> participants = participantSet.stream().map(Participant::userId).distinct().toList();
+        if (participants.isEmpty()) {
+            cancel(giveaway, updateController, "giveaway_was_canceled");
+            return;
+        }
+        if (countWinner > participants.size() || participants.size() < Objects.requireNonNullElse(giveaway.getMinParticipants(), 1)) {
+            cancel(giveaway, updateController, "gift_not_enough_users");
+            return;
+        }
 
-            final Set<String> uniqueWinners = new LinkedHashSet<>();
+        List<Long> winners;
+        try {
+            winners = participants.size() == 1
+                    ? participants
+                    : api.getWinners(new Winners(countWinner, 0, participants.size() - 1)).stream()
+                            .map(index -> participants.get(Integer.parseInt(index)))
+                            .distinct()
+                            .toList();
+            if (winners.size() != countWinner) {
+                throw new IllegalStateException("Winner service returned an unexpected number of distinct winners");
+            }
+        } catch (Exception e) {
+            reportWinnerServiceError(giveaway, updateController);
+            LOGGER.warn("Не удалось выбрать победителей розыгрыша {}", messageId, e);
+            return;
+        }
 
-            Color userColor = GiveawayUtils.getUserColor(guildId);
-            String guildText = GiveawayUtils.getGuildText(guildId);
-            int participantsSize = participants.size();
+        new GiveawayUserHandler(giveawayRepositoryService).saveUser(giveaway, participantSet.stream().toList());
+        giveaway.setWinnerIds(winners.stream().map(String::valueOf).collect(Collectors.joining(",")));
+    }
 
-            if (countWinner <= participantsSize && participantsSize >= minParticipants) {
-                try {
-                    LOGGER.info("Завершаем Giveaway: {}, Участников: {}", guildId, participantsSize);
+    private void reportWinnerServiceError(ActiveGiveaways giveaway, UpdateController updateController) {
+        if (giveaway.isFinish()) return;
 
-                    if (participantsSize > 1) {
-                        Winners winners = new Winners(countWinner, 0, participantsSize - 1);
-                        List<String> strings = api.getWinners(winners);
-                        for (String string : strings) {
-                            uniqueWinners.add("<@" + participants.get(Integer.parseInt(string)) + ">");
-                        }
-                    } else {
-                        uniqueWinners.add("<@" + participants.getFirst() + ">");
-                    }
-                } catch (Exception e) {
-                    if (!finishGiveaway) {
-                        giveawayRepositoryService.setFinishGiveaway(messageId);
+        giveaway.setFinish(true);
+        long guildId = giveaway.getGuildId();
+        EmbedBuilder errors = new EmbedBuilder()
+                .setColor(Color.RED)
+                .setTitle(jsonParsers.getLocale("errors_with_api", guildId))
+                .setDescription(jsonParsers.getLocale("errors_descriptions", guildId));
+        updateController.setView(errors.build(), guildId, giveaway.getChannelId(),
+                List.of(Button.link("https://discord.gg/MhEzJNDf", "Support")));
+    }
 
-                        String errorsWithApi = jsonParsers.getLocale("errors_with_api", guildId);
-                        String errorsDescriptions = jsonParsers.getLocale("errors_descriptions", guildId);
-                        EmbedBuilder errors = new EmbedBuilder();
-                        errors.setColor(Color.RED);
-                        errors.setTitle(errorsWithApi);
-                        errors.setDescription(errorsDescriptions);
-                        List<Button> buttons = new ArrayList<>();
-                        buttons.add(Button.link("https://discord.gg/MhEzJNDf", "Support"));
+    private void publishWinners(ActiveGiveaways giveaway, UpdateController updateController) {
+        long guildId = giveaway.getGuildId();
+        long channelId = giveaway.getChannelId();
+        long messageId = giveaway.getMessageId();
+        String[] winners = giveaway.getWinnerIds().split(",");
+        String mentions = Arrays.stream(winners).map(id -> "<@" + id + ">").collect(Collectors.joining(", "));
+        String url = GiveawayUtils.getDiscordUrlMessage(guildId, channelId, messageId);
+        String giftUrl = String.format(jsonParsers.getLocale("gift_url", guildId), url);
+        String guildText = GiveawayUtils.getGuildText(guildId);
+        String announcement = guildText == null
+                ? String.format(jsonParsers.getLocale(winners.length == 1 ? "gift_congratulations" : "gift_congratulations_many", guildId),
+                        mentions, giftUrl)
+                : guildText.replace("@winner", mentions).replace("@link", giftUrl);
 
-                        updateController.setView(errors.build(), guildId, textChannelId, buttons);
-                    }
-                    LOGGER.error(e.getMessage(), e);
-                    return;
-                }
-
-                String url = GiveawayUtils.getDiscordUrlMessage(guildId, textChannelId, activeGiveaways.getMessageId());
-                String giftUrl = String.format(jsonParsers.getLocale("gift_url", guildId), url);
-
-                String winnerArray = Arrays.toString(uniqueWinners.toArray())
-                        .replaceAll("\\[", "")
-                        .replace("]", "");
-
-                JDA jda = BotStart.getJda();
-
-                EmbedBuilder embedBuilder = GiveawayEmbedUtils.giveawayEnd(winnerArray, countWinner, activeGiveaways);
-
-                if (embedBuilder == null) {
-                    giveawayRepositoryService.deleteGiveaway(messageId);
-                    return;
-                }
-
-                updateController.setViewRest(embedBuilder.build(), guildId, textChannelId, messageId).queue(
-                        _ -> {
-                            if (guildText != null) {
-                                String string = guildText.replaceAll("@winner", winnerArray)
-                                        .replaceAll("@link", giftUrl);
-
-                                updateController.setViewRest(jda, string, guildId, textChannelId)
-                                        .queue(
-                                                _ -> {
-                                                    //Сохраняем
-                                                    giveawayUserHandler.saveUser(activeGiveaways, participantSet.stream().toList());
-
-                                                    giveawayRepositoryService.backupAllParticipants(messageId);
-                                                    giveawayRepositoryService.deleteGiveaway(messageId);
-                                                },
-                                                throwable -> {
-                                                    LOGGER.warn("Не удалось отправить сообщение с победителями", throwable);
-                                                    if (isPermanentDiscordError(throwable)) {
-                                                        giveawayUserHandler.saveUser(activeGiveaways, participantSet.stream().toList());
-                                                        giveawayRepositoryService.backupAllParticipants(messageId);
-                                                        giveawayRepositoryService.deleteGiveaway(messageId);
-                                                    }
-                                                }
-                                        );
-                            } else {
-                                String winnersContent = uniqueWinners.size() == 1
-                                        ? String.format(jsonParsers.getLocale("gift_congratulations", guildId), winnerArray, giftUrl)
-                                        : String.format(jsonParsers.getLocale("gift_congratulations_many", guildId), winnerArray, giftUrl);
-
-                                updateController.setViewRest(jda, winnersContent, guildId, textChannelId)
-                                        .queue(
-                                                _ -> {
-                                                    //Сохраняем
-                                                    giveawayUserHandler.saveUser(activeGiveaways, participantSet.stream().toList());
-
-                                                    giveawayRepositoryService.backupAllParticipants(messageId);
-                                                    giveawayRepositoryService.deleteGiveaway(messageId);
-                                                },
-                                                throwable -> {
-                                                    LOGGER.warn("Не удалось отправить сообщение с победителями", throwable);
-                                                    if (isPermanentDiscordError(throwable)) {
-                                                        giveawayUserHandler.saveUser(activeGiveaways, participantSet.stream().toList());
-                                                        giveawayRepositoryService.backupAllParticipants(messageId);
-                                                        giveawayRepositoryService.deleteGiveaway(messageId);
-                                                    }
-                                                }
-                                        );
-                            }
-                        },
-                        throwable -> {
-                            LOGGER.warn("Не удалось обновить embed Giveaway", throwable);
-                            if (isPermanentDiscordError(throwable)) {
-                                giveawayRepositoryService.deleteGiveaway(messageId);
-                            } else {
-                                giveawayRepositoryService.setFinishGiveaway(messageId);
-                            }
-                        }
-                );
-            } else if (participants.isEmpty()) {
-                cancel(activeGiveaways, updateController);
-            } else {
-                try {
-                    String giftNotEnoughUsers = jsonParsers.getLocale("gift_not_enough_users", guildId);
-                    String giftGiveawayDeleted = jsonParsers.getLocale("gift_giveaway_deleted", guildId);
-
-                    EmbedBuilder notEnoughUsers = new EmbedBuilder();
-                    notEnoughUsers.setColor(userColor);
-                    notEnoughUsers.setTitle(giftNotEnoughUsers);
-                    notEnoughUsers.setDescription(giftGiveawayDeleted);
-
-                    //Отправляет сообщение
-                    updateController.setViewRest(notEnoughUsers.build(), guildId, textChannelId, messageId).queue(
-                            _ -> giveawayRepositoryService.deleteGiveaway(messageId),
-                            throwable -> {
-                                LOGGER.warn("Не удалось отправить сообщение", throwable);
-                                if (isPermanentDiscordError(throwable)) {
-                                    giveawayRepositoryService.deleteGiveaway(messageId);
-                                }
-                            }
-                    );
-                } catch (Exception e) {
-                    LOGGER.error(e.getMessage(), e);
+        try {
+            EmbedBuilder embed = GiveawayEmbedUtils.giveawayEnd(mentions, winners.length, giveaway);
+            if (send(updateController.setViewRest(embed.build(), guildId, channelId, messageId))) {
+                MessageCreateAction action = updateController.setViewRest(BotStart.getJda(), announcement, guildId, channelId);
+                if (action != null) {
+                    send(action.setNonce("win-" + messageId));
                 }
             }
         } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
+            LOGGER.warn("Не удалось опубликовать победителей розыгрыша {}", messageId, e);
+            if (!isPermanentDiscordError(e)) return;
         }
+
+        giveawayRepositoryService.backupAllParticipants(messageId);
+        giveawayRepositoryService.deleteGiveaway(messageId);
+    }
+
+    private boolean send(RestAction<Message> action) {
+        if (action == null) return false;
+        action.timeout(20, TimeUnit.SECONDS).complete();
+        return true;
     }
 
     private boolean isPermanentDiscordError(Throwable throwable) {

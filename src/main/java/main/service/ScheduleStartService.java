@@ -10,7 +10,10 @@ import main.model.entity.Scheduling;
 import main.model.repository.SchedulingRepository;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.exceptions.ErrorResponseException;
+import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +54,20 @@ public class ScheduleStartService {
                 TextChannel textChannelById = guildById.getTextChannelById(channelIdLong);
 
                 if (textChannelById != null) {
+                    try {
+                        var creator = guildById.retrieveMemberById(createdUserId).useCache(false).complete();
+                        if (!creator.hasPermission(textChannelById, Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND)) {
+                            schedulingRepository.deleteByIdSalt(idSalt);
+                            return;
+                        }
+                    } catch (ErrorResponseException e) {
+                        if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) {
+                            schedulingRepository.deleteByIdSalt(idSalt);
+                            return;
+                        }
+                        throw e;
+                    }
+
                     Long role = scheduling.getRoleId();
                     Boolean isOnlyForSpecificRole = scheduling.getIsForSpecificRole();
                     Long guildIdLong = scheduling.getGuildId();

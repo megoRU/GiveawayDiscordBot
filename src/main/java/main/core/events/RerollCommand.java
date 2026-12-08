@@ -44,7 +44,8 @@ public class RerollCommand {
 
         if (id != null && id.matches("\\d+")) {
             User user = event.getUser();
-            List<ListUsers> listUsers = listUsersRepository.findAllByGiveawayIdAndCreatedUserId(Long.valueOf(id), user.getIdLong());
+            List<ListUsers> listUsers = listUsersRepository
+                    .findAllByGiveawayIdAndGuildIdAndCreatedUserId(Long.valueOf(id), guildId, user.getIdLong());
 
             if (listUsers.isEmpty()) {
                 channel.retrieveMessageById(id).queue(message -> {

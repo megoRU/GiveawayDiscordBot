@@ -38,7 +38,7 @@ public class StopGiveawayHandler {
     }
 
     private boolean shouldFinishGiveaway(ActiveGiveaways activeGiveaways) {
-        if (activeGiveaways.isFinish()) return true;
+        if (activeGiveaways.isFinish() || activeGiveaways.getWinnerIds() != null) return true;
 
         long userIdLong = activeGiveaways.getCreatedUserId();
         String zonesIdByUser = BotStart.getZonesIdByUser(userIdLong);

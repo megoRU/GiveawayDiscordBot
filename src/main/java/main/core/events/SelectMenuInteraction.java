@@ -145,9 +145,10 @@ public class SelectMenuInteraction {
             if (activeGiveaways == null || !activeGiveaways.getGuildId().equals(guildId)) {
                 String giveawayNotFoundById = jsonParsers.getLocale("giveaway_not_found_by_id", guildId);
                 event.editMessage(giveawayNotFoundById).setComponents().queue();
-            } else {
-                removeActiveGiveaway(activeGiveaways);
+            } else if (removeActiveGiveaway(activeGiveaways)) {
                 handleBackSelection(event, guildId);
+            } else {
+                event.reply(jsonParsers.getLocale("giveaway_cancel_unavailable", guildId)).setEphemeral(true).queue();
             }
         } else {
             Scheduling scheduling = schedulingRepository.findByIdSalt(messageId);
@@ -250,8 +251,8 @@ public class SelectMenuInteraction {
         schedulingRepository.deleteByIdSalt(giveawayId);
     }
 
-    private void removeActiveGiveaway(ActiveGiveaways activeGiveaways) {
+    private boolean removeActiveGiveaway(ActiveGiveaways activeGiveaways) {
         Giveaway giveaway = new Giveaway(giveawayRepositoryService, updateController);
-        giveaway.cancelGiveaway(activeGiveaways);
+        return giveaway.cancelGiveaway(activeGiveaways);
     }
 }

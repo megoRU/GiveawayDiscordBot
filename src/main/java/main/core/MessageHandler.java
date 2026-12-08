@@ -10,6 +10,7 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.requests.RestAction;
+import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,7 +47,7 @@ public class MessageHandler {
         }
     }
 
-    public RestAction<Message> sendMessage(JDA jda, Long guildId, Long textChannel, String text) {
+    public MessageCreateAction sendMessage(JDA jda, Long guildId, Long textChannel, String text) {
         Guild guildById = jda.getGuildById(guildId);
         if (guildById == null) return null;
 

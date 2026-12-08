@@ -51,18 +51,15 @@ public class ParticipantsDownloadButton {
             ActiveGiveaways activeGiveaway = activeGiveawayRepository.findByMessageId(giveawayId);
 
             if (activeGiveaway != null) {
+                if (!activeGiveaway.getGuildId().equals(guildId) || !activeGiveaway.getCreatedUserId().equals(userIdLong)) {
+                    event.getHook().sendMessage(jsonParsers.getLocale("no_access_reroll", guildId)).setEphemeral(true).queue();
+                    return;
+                }
+
                 Set<Long> participantsList = activeGiveaway.getParticipants() != null ? activeGiveaway.getParticipants()
                         .stream()
                         .map(Participants::getUserId)
                         .collect(Collectors.toSet()) : Set.of();
-                long creatorUserId = activeGiveaway.getCreatedUserId();
-
-                if (userIdLong != creatorUserId) {
-                    String noAccessReroll = jsonParsers.getLocale("no_access_reroll", guildId);
-                    event.getHook().sendMessage(noAccessReroll).setEphemeral(true).queue();
-                    return;
-                }
-
                 List<ListUsers> listUsers = new ArrayList<>();
 
                 participantsList.forEach(participant -> {
@@ -74,7 +71,8 @@ public class ParticipantsDownloadButton {
 
                 sendParticipants(event, gson.toJson(listUsers));
             } else {
-                List<ListUsers> listUsers = listUsersRepository.findAllByGiveawayIdAndCreatedUserId(Long.parseLong(id), userIdLong);
+                List<ListUsers> listUsers = listUsersRepository
+                        .findAllByGiveawayIdAndGuildIdAndCreatedUserId(giveawayId, guildId, userIdLong);
                 sendParticipants(event, gson.toJson(listUsers));
             }
         } else {

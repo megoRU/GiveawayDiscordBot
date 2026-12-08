@@ -41,10 +41,7 @@ public class CancelCommand {
                     String giveawayNotFound = jsonParsers.getLocale("giveaway_not_found", guildId);
                     event.getHook().sendMessage(giveawayNotFound).setEphemeral(true).queue();
                 } else {
-                    removeActiveGiveaway(activeGiveaways);
-
-                    String cancelGiveaway = jsonParsers.getLocale("cancel_giveaway", guildId);
-                    event.getHook().sendMessage(cancelGiveaway).setEphemeral(true).queue();
+                    removeActiveGiveaway(event, activeGiveaways);
                 }
             } else {
                 Scheduling scheduling = schedulingRepository.findByIdSalt(giveawayId);
@@ -71,11 +68,7 @@ public class CancelCommand {
                 event.getHook().sendMessage(moreSchedulingForCancel).setEphemeral(true).queue();
             } else {
                 if (giveawayList != null && giveawayList.size() == 1) {
-                    ActiveGiveaways activeGiveaways = giveawayList.getFirst();
-                    String cancelGiveaway = jsonParsers.getLocale("cancel_giveaway", guildId);
-
-                    removeActiveGiveaway(activeGiveaways);
-                    event.getHook().sendMessage(cancelGiveaway).setEphemeral(true).queue();
+                    removeActiveGiveaway(event, giveawayList.getFirst());
                 } else if (schedulingList.size() == 1) {
                     Scheduling scheduling = schedulingList.getFirst();
                     String cancelSchedulingGiveaway = jsonParsers.getLocale("cancel_scheduling_giveaway", guildId);
@@ -95,8 +88,9 @@ public class CancelCommand {
         schedulingRepository.deleteByIdSalt(idSalt);
     }
 
-    private void removeActiveGiveaway(@NotNull ActiveGiveaways activeGiveaways) {
-        Long messageId = activeGiveaways.getMessageId();
-        giveawayRepositoryService.deleteGiveaway(messageId);
+    private void removeActiveGiveaway(SlashCommandInteractionEvent event, ActiveGiveaways giveaway) {
+        boolean canceled = giveawayRepositoryService.deleteBeforeWinnersAreSelected(giveaway.getMessageId());
+        String key = canceled ? "cancel_giveaway" : "giveaway_cancel_unavailable";
+        event.getHook().sendMessage(jsonParsers.getLocale(key, giveaway.getGuildId())).setEphemeral(true).queue();
     }
 }

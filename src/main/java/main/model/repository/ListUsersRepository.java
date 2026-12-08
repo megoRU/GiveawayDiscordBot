@@ -1,7 +1,6 @@
 package main.model.repository;
 
 import main.model.entity.ListUsers;
-import main.model.entity.Participants;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -25,8 +24,18 @@ public interface ListUsersRepository extends JpaRepository<ListUsers, Long> {
             "WHERE ag.message_id = :messageId", nativeQuery = true)
     void saveAllParticipantsToUserList(@Param("messageId") Long messageId);
 
-    List<ListUsers> findAllByGiveawayIdAndCreatedUserId(Long giveawayId, Long createdUserId);
+    List<ListUsers> findAllByGiveawayIdAndGuildIdAndCreatedUserId(Long giveawayId, Long guildId, Long createdUserId);
 
-    @Query("SELECT l FROM ListUsers l WHERE l.giveawayId = :messageId AND l.createdUserId = :userId")
-    Page<ListUsers> findAllByMessageId(@Param("messageId") Long messageId, @Param("userId") Long userId, Pageable pageable);
+    Page<ListUsers> findAllByGiveawayIdAndGuildIdAndCreatedUserId(Long giveawayId, Long guildId, Long createdUserId,
+                                                               Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query("DELETE FROM ListUsers l WHERE l.guildId = :guildId")
+    void deleteAllByGuildId(@Param("guildId") long guildId);
+
+    @Transactional
+    @Modifying
+    @Query(value = "DELETE FROM list_users WHERE archived_at <= CURRENT_TIMESTAMP(6) - INTERVAL 30 DAY", nativeQuery = true)
+    void deleteExpired();
 }

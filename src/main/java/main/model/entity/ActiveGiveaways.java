@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
@@ -15,6 +16,7 @@ import java.util.Set;
 @AllArgsConstructor
 @NoArgsConstructor
 @Entity
+@DynamicUpdate
 @Table(name = "active_giveaways")
 public class ActiveGiveaways {
 
@@ -55,6 +57,9 @@ public class ActiveGiveaways {
 
     @Column(name = "finish", nullable = false)
     private boolean finish;
+
+    @Column(name = "winner_ids", length = 600)
+    private String winnerIds;
 
     @Column(name = "min_participants")
     private Integer minParticipants;

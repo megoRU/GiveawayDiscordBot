@@ -54,6 +54,13 @@ public class ParticipantsGrabber {
                 return Collections.emptySet();
             }
 
+            boolean restricted = Boolean.TRUE.equals(activeGiveaway.getIsForSpecificRole());
+            Long roleId = activeGiveaway.getRoleId();
+            Role roleGiveaway = restricted && roleId != null ? guild.getRoleById(roleId) : null;
+            if (restricted && roleGiveaway == null) {
+                throw new GiveawayRoleUnavailableException();
+            }
+
             Message message = textChannel.retrieveMessageById(messageId).complete(true);
 
             List<MessageReaction> reactions = message.getReactions()
@@ -65,20 +72,17 @@ public class ParticipantsGrabber {
                 return Collections.emptySet();
             }
 
-            Long roleId = activeGiveaway.getRoleId();
-            Role roleGiveaway = roleId != null ? jda.getRoleById(roleId) : null;
-
             return reactions.getFirst()
                     .retrieveUsers()
                     .stream()
                     .filter(user -> !user.isBot())
                     .filter(user -> {
-                        if (roleGiveaway == null || !activeGiveaway.getIsForSpecificRole()) {
+                        if (!restricted) {
                             return true;
                         }
 
                         try {
-                            Member member = guild.retrieveMemberById(user.getId()).complete();
+                            Member member = guild.retrieveMemberById(user.getId()).useCache(false).complete();
                             return member != null && member.getRoles().contains(roleGiveaway);
                         } catch (Exception e) {
                             LOGGER.error("Error retrieving member {}", user.getId(), e);
@@ -87,6 +91,8 @@ public class ParticipantsGrabber {
                     })
                     .map(user -> new Participant(user.getIdLong(), user.getName()))
                     .collect(Collectors.toSet());
+        } catch (GiveawayRoleUnavailableException e) {
+            throw e;
         } catch (Exception e) {
             if (e instanceof ErrorResponseException ex) {
                 ErrorResponse error = ex.getErrorResponse();
@@ -103,5 +109,8 @@ public class ParticipantsGrabber {
             LOGGER.warn("Не удалось обновить участников Giveaway, повторим позже", e);
             throw e;
         }
+    }
+
+    public static class GiveawayRoleUnavailableException extends Exception {
     }
 }

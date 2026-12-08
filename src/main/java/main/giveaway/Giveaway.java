@@ -144,10 +144,10 @@ public class Giveaway {
         giveawayEnds.stop(activeGiveaways, countWinner, updateController);
     }
 
-    public void cancelGiveaway(ActiveGiveaways activeGiveaways) {
+    public boolean cancelGiveaway(ActiveGiveaways activeGiveaways) {
         LOGGER.info("cancelGiveaway: GuildID: {}, GiveawayId: {}", activeGiveaways.getGuildId(), activeGiveaways.getMessageId());
 
         GiveawayEnds giveawayEnds = new GiveawayEnds(giveawayRepositoryService);
-        giveawayEnds.cancel(activeGiveaways, updateController);
+        return giveawayEnds.cancel(activeGiveaways, updateController);
     }
 }

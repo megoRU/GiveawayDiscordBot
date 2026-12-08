@@ -37,7 +37,9 @@ A Discord bot for managing giveaways with ease.
 docker-compose up -d
 ```
 
-5. Update to the latest image:
+5. Before updating an existing installation to the December 2026 security release, apply [the MariaDB migration](migrations/2026-12-09-giveaway-security.sql) to the bot database. Existing participant archives receive the migration date as the start of their 30-day retention period.
+
+   Update to the latest image:
 
 ```bash
 docker-compose pull && docker-compose up -d

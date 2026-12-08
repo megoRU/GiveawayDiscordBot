@@ -102,7 +102,6 @@ public class BotStart {
                     CacheFlag.EMOJI,
                     CacheFlag.STICKER,
                     CacheFlag.CLIENT_STATUS,
-                    CacheFlag.MEMBER_OVERRIDES,
                     CacheFlag.ROLE_TAGS,
                     CacheFlag.FORUM_TAGS,
                     CacheFlag.ONLINE_STATUS,

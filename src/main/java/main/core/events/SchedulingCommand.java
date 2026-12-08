@@ -5,6 +5,7 @@ import main.giveaway.GiveawayUtils;
 import main.jsonparser.JSONParsers;
 import main.model.entity.Scheduling;
 import main.model.repository.SchedulingRepository;
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.channel.concrete.NewsChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
@@ -56,6 +57,13 @@ public class SchedulingCommand {
 
         if (textChannel == null && event.getChannel() instanceof GuildChannelUnion) {
             textChannel = (GuildChannelUnion) event.getChannel();
+        }
+
+        var member = event.getMember();
+        if (textChannel == null || member == null
+                || !member.hasPermission(textChannel, Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND)) {
+            event.reply(jsonParsers.getLocale("schedule_channel_access_denied", guildId)).setEphemeral(true).queue();
+            return;
         }
 
         boolean checkPermissions = GiveawayUtils.checkPermissions(textChannel, event.getGuild().getSelfMember());

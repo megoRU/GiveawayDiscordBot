@@ -2,6 +2,7 @@ CREATE TABLE `active_giveaways`
 (
     `count_winners`        int(11) DEFAULT NULL,
     `finish`               bit(1) NOT NULL,
+    `winner_ids`           varchar(600) DEFAULT NULL,
     `is_for_specific_role` bit(1)       DEFAULT NULL,
     `min_participants`     int(11) DEFAULT NULL,
     `channel_id`           bigint(20) NOT NULL,
@@ -22,7 +23,8 @@ CREATE TABLE `list_users`
     `guild_id`        bigint(20) NOT NULL,
     `id`              bigint(20) NOT NULL,
     `user_id`         bigint(20) NOT NULL,
-    `nick_name`       varchar(255) NOT NULL
+    `nick_name`       varchar(255) NOT NULL,
+    `archived_at`     datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE user_zone_id
@@ -75,7 +77,9 @@ ALTER TABLE `active_giveaways`
     ADD PRIMARY KEY (`message_id`);
 
 ALTER TABLE `list_users`
-    ADD PRIMARY KEY (`id`);
+    ADD PRIMARY KEY (`id`),
+    ADD INDEX `list_users_guild_giveaway` (`guild_id`, `giveaway_id`, `created_user_id`),
+    ADD INDEX `list_users_archived_at` (`archived_at`);
 
 ALTER TABLE `notification`
     ADD PRIMARY KEY (`user_id_long`),
